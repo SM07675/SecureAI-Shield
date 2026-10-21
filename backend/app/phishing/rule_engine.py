@@ -60,11 +60,14 @@ class DetectionSignal:
         }
 
 
+from app.phishing.trust_engine import trust_engine, TrustLevel
+from app.phishing.domain_identity import domain_identity_engine
+
 class RuleEngine:
     """Multi-signal rule-based phishing and security threat detection."""
 
     def analyze(self, url: str, page_data: Dict[str, Any] = None) -> List[DetectionSignal]:
-        """Run all detection rules on a URL and optional page data."""
+        """Run all detection rules on a URL and optional page data with trust-awareness."""
         signals = []
         page_data = page_data or {}
 
@@ -76,23 +79,45 @@ class RuleEngine:
             ))
             return signals
 
-        # URL-based rules
+        # 1. Evaluate Domain Trust & Identity First
+        external_actions = page_data.get("external_form_actions", [])
+        pw_count = page_data.get("password_fields", 0)
+        trust_eval = trust_engine.evaluate_navigation(
+            url, form_actions=external_actions, has_password_field=pw_count > 0
+        )
+
+        # Verified / Organization Approved fast path
+        if trust_eval.trust_level in [TrustLevel.VERIFIED, TrustLevel.ORGANIZATION_APPROVED]:
+            signals.append(DetectionSignal(
+                "trusted_authentication_provider", "low", 0.95,
+                trust_eval.summary_reason
+            ))
+            # If cross-origin violation is detected even on a trusted domain, still flag it
+            if trust_eval.cross_origin_violation:
+                signals.append(DetectionSignal(
+                    "unexpected_cross_origin_egress", "high", 0.85,
+                    f"Form on {trust_eval.hostname} submits credentials to unapproved external origin"
+                ))
+            # Return early or skip phishing heuristics for verified identity providers
+            return signals
+
+        # 2. URL-based rules
         signals.extend(self._check_ip_based_url(parsed))
         signals.extend(self._check_suspicious_tld(parsed))
         signals.extend(self._check_url_length(url))
         signals.extend(self._check_excessive_subdomains(parsed))
         signals.extend(self._check_punycode(parsed))
         signals.extend(self._check_url_obfuscation(url, parsed))
-        signals.extend(self._check_suspicious_keywords(url))
+        signals.extend(self._check_suspicious_keywords(url, trust_eval))
         signals.extend(self._check_at_symbol(url))
-        signals.extend(self._check_domain_impersonation(parsed))
+        signals.extend(self._check_domain_impersonation(trust_eval))
         signals.extend(self._check_https(parsed))
 
-        # Page-data rules (from content script analysis)
+        # 3. Page-data rules (with trust awareness)
         if page_data:
-            signals.extend(self._check_credential_forms(page_data))
+            signals.extend(self._check_credential_forms(page_data, trust_eval))
             signals.extend(self._check_suspicious_iframes(page_data))
-            signals.extend(self._check_external_form_action(page_data, parsed))
+            signals.extend(self._check_external_form_action(page_data, parsed, trust_eval))
             signals.extend(self._check_excessive_external_resources(page_data))
             signals.extend(self._check_suspicious_redirects(page_data))
 
@@ -104,12 +129,12 @@ class RuleEngine:
         if not signals:
             return 0.0
 
-        severity_weights = {"low": 10, "medium": 20, "high": 35, "critical": 50}
+        severity_weights = {"safe": -25, "low": 5, "medium": 20, "high": 35, "critical": 50}
         total = sum(
             severity_weights.get(s.severity, 10) * s.confidence
             for s in signals
         )
-        return min(total, 100.0)
+        return min(max(total, 0.0), 100.0)
 
     # --- URL-based detection rules ---
 
@@ -201,8 +226,11 @@ class RuleEngine:
             ))
         return signals
 
-    def _check_suspicious_keywords(self, url: str) -> List[DetectionSignal]:
+    def _check_suspicious_keywords(self, url: str, trust_eval: Any = None) -> List[DetectionSignal]:
         """Check for phishing-related keywords in the URL."""
+        if trust_eval and trust_eval.trust_level in [TrustLevel.VERIFIED, TrustLevel.TRUSTED, TrustLevel.ORGANIZATION_APPROVED]:
+            return []  # Normal authentication keywords on reputable domains are expected
+
         url_lower = url.lower()
         found = [kw for kw in PHISHING_KEYWORDS if kw in url_lower]
         if len(found) >= 3:
@@ -226,15 +254,13 @@ class RuleEngine:
             )]
         return []
 
-    def _check_domain_impersonation(self, parsed) -> List[DetectionSignal]:
-        """Detect domain impersonation of major brands."""
-        hostname = parsed.hostname or ""
-        for brand, legit_domain in IMPERSONATION_TARGETS.items():
-            if brand in hostname and hostname != legit_domain and not hostname.endswith(f".{legit_domain}"):
-                return [DetectionSignal(
-                    "domain_impersonation", "critical", 0.90,
-                    f"Domain appears to impersonate {brand} (legitimate: {legit_domain})"
-                )]
+    def _check_domain_impersonation(self, trust_eval: Any) -> List[DetectionSignal]:
+        """Detect domain impersonation of major brands using DomainIdentityEngine."""
+        if trust_eval and trust_eval.identity and trust_eval.identity.impersonated_brand:
+            return [DetectionSignal(
+                "domain_impersonation", "critical", 0.92,
+                trust_eval.identity.impersonation_evidence or "Domain appears to impersonate a protected brand"
+            )]
         return []
 
     def _check_https(self, parsed) -> List[DetectionSignal]:
@@ -248,17 +274,40 @@ class RuleEngine:
 
     # --- Page-content detection rules ---
 
-    def _check_credential_forms(self, page_data: dict) -> List[DetectionSignal]:
-        """Detect credential harvesting forms."""
+    def _check_credential_forms(self, page_data: dict, trust_eval: Any = None) -> List[DetectionSignal]:
+        """Detect credential harvesting vs legitimate authentication forms."""
         signals = []
         password_fields = page_data.get("password_fields", 0)
         form_count = page_data.get("form_count", 0)
 
         if password_fields > 0:
-            signals.append(DetectionSignal(
-                "credential_harvesting", "high", 0.85,
-                f"Page contains {password_fields} password field(s)"
-            ))
+            is_trusted = trust_eval and trust_eval.trust_level in [
+                TrustLevel.VERIFIED, TrustLevel.TRUSTED, TrustLevel.ORGANIZATION_APPROVED
+            ]
+            has_impersonation = bool(trust_eval and trust_eval.identity and trust_eval.identity.impersonated_brand)
+            has_cross_origin = bool(page_data.get("external_form_actions")) or bool(trust_eval and trust_eval.cross_origin_violation)
+            is_ip = bool(trust_eval and trust_eval.identity and trust_eval.identity.is_ip)
+
+            is_punycode = bool(trust_eval and trust_eval.identity and trust_eval.identity.is_punycode)
+
+            if is_trusted and not has_cross_origin:
+                signals.append(DetectionSignal(
+                    "legitimate_authentication_form", "safe", 0.95,
+                    f"Verified authentication form ({password_fields} password field(s) on trusted domain)"
+                ))
+            elif has_impersonation or has_cross_origin or is_ip or is_punycode:
+                signals.append(DetectionSignal(
+                    "credential_harvesting", "critical" if has_impersonation or has_cross_origin else "high", 0.90,
+                    f"Suspicious credential harvesting form ({password_fields} password field(s) on unverified/cross-origin destination)"
+                ))
+            else:
+                # Ordinary password field on an unknown domain with same-origin submission
+                # NOT credential theft by default! Merely observed login field
+                signals.append(DetectionSignal(
+                    "login_form_observed", "low", 0.30,
+                    f"Login form detected with {password_fields} password field(s)"
+                ))
+
         if form_count > 3:
             signals.append(DetectionSignal(
                 "excessive_forms", "medium", 0.50,
@@ -284,15 +333,20 @@ class RuleEngine:
             ))
         return signals
 
-    def _check_external_form_action(self, page_data: dict, parsed) -> List[DetectionSignal]:
-        """Detect forms submitting to external domains."""
+    def _check_external_form_action(self, page_data: dict, parsed, trust_eval: Any = None) -> List[DetectionSignal]:
+        """Detect forms submitting to external/cross-origin domains."""
         external_forms = page_data.get("external_form_actions", [])
-        if external_forms:
-            return [DetectionSignal(
-                "external_form_submission", "high", 0.82,
-                f"Form(s) submit data to external domain(s): {', '.join(external_forms[:3])}"
-            )]
-        return []
+        if not external_forms:
+            return []
+
+        # Check if destination is allowed under trust policy
+        if trust_eval and trust_eval.expected_form_submission and not trust_eval.cross_origin_violation:
+            return []
+
+        return [DetectionSignal(
+            "external_form_submission", "high", 0.85,
+            f"Form(s) submit data to external domain(s): {', '.join(external_forms[:3])}"
+        )]
 
     def _check_excessive_external_resources(self, page_data: dict) -> List[DetectionSignal]:
         """Detect pages loading excessive external resources."""

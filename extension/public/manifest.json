@@ -12,7 +12,6 @@
     "activeTab",
     "storage",
     "webNavigation",
-    "declarativeNetRequest",
     "notifications",
     "tabs"
   ],

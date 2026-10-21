@@ -16,6 +16,9 @@ from app.models.response_action import ResponseAction
 from app.models.policy import Policy
 from app.models.audit_log import AuditLog
 from app.models.browser_extension import BrowserExtension
+from app.models.scan import WebsiteScan
+from app.models.trusted_site import TrustedSite, BlockedSite
+from app.models.detector_execution import DetectorExecution, DetectorStatus
 
 __all__ = [
     "User", "UserRole",
@@ -31,4 +34,9 @@ __all__ = [
     "Policy",
     "AuditLog",
     "BrowserExtension",
+    "WebsiteScan",
+    "TrustedSite",
+    "BlockedSite",
+    "DetectorExecution",
+    "DetectorStatus",
 ]

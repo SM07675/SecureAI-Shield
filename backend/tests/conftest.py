@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 
 from app.main import app
 from app.database import Base, get_db
+from app import database as app_db
+from app import models as app_models
 from app.auth.service import AuthService
 from app.auth.schemas import UserRegister
 
@@ -17,6 +19,7 @@ TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
 test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
 test_session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+app_db.async_session_factory = test_session_factory
 
 
 async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -34,11 +37,6 @@ async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
 app.dependency_overrides[get_db] = override_get_db
 
 
-@pytest.fixture(scope="session")
-def event_loop():
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 
 @pytest.fixture(autouse=True)

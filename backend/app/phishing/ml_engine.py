@@ -69,8 +69,6 @@ class XGBoostClassifier(BaseClassifier):
             try:
                 self.model = joblib.load(self._model_path)
                 logger.info(f"XGBoost model loaded from {self._model_path}")
-                if SHAP_AVAILABLE:
-                    self.explainer = shap.TreeExplainer(self.model)
             except Exception as e:
                 logger.error(f"Failed to load XGBoost model: {e}")
         else:
@@ -125,6 +123,12 @@ class XGBoostClassifier(BaseClassifier):
     def get_feature_importance(self, features: np.ndarray) -> List[Dict[str, float]]:
         """Get SHAP feature importance for the prediction."""
         feature_names = get_feature_names()
+
+        if self.explainer is None and self.model is not None and SHAP_AVAILABLE:
+            try:
+                self.explainer = shap.TreeExplainer(self.model)
+            except Exception as e:
+                logger.warning(f"SHAP TreeExplainer init failed: {e}")
 
         if self.explainer and self.model:
             try:

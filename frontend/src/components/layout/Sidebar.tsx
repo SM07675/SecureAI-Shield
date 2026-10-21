@@ -1,97 +1,20 @@
-/**
- * SecureAI Shield — Sidebar Navigation
- * SOC Monitoring, Campaign Correlation, Extension Hub & AI Copilot navigation.
- */
-
-import React from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-
-const NAV_SECTIONS = [
-  {
-    title: 'Operations',
-    items: [
-      { path: '/', label: 'SOC Command Center', icon: '📊' },
-      { path: '/incidents', label: 'Incidents & Campaigns', icon: '📋' },
-      { path: '/alerts', label: 'Alerts & Telemetry', icon: '🚨' },
-      { path: '/investigation', label: 'Alert Investigation', icon: '🔬' },
-    ],
-  },
-  {
-    title: 'Attack Surface & Threat Graph',
-    items: [
-      { path: '/attack-graph', label: 'Attack Graph Studio', icon: '🕸️' },
-      { path: '/extensions', label: 'Browser Extensions', icon: '🧩' },
-      { path: '/mitre', label: 'MITRE ATT&CK Matrix', icon: '🎯' },
-      { path: '/threat-intelligence', label: 'Threat Intel Feeds', icon: '🔍' },
-    ],
-  },
-  {
-    title: 'AI & Autonomous Response',
-    items: [
-      { path: '/cybergpt', label: 'CyberGPT Copilot', icon: '🤖' },
-      { path: '/simulation', label: '12-Step Attack Lab', icon: '⚡' },
-      { path: '/ai-analysis', label: 'AI Log Forensics', icon: '📝' },
-      { path: '/audit-logs', label: 'Audit Trail', icon: '📜' },
-    ],
-  },
-  {
-    title: 'Fleet & Policy',
-    items: [
-      { path: '/users', label: 'User Posture', icon: '👥' },
-      { path: '/devices', label: 'Monitored Endpoints', icon: '💻' },
-      { path: '/policies', label: 'Containment Rules', icon: '🛡️' },
-      { path: '/settings', label: 'Platform Config', icon: '⚙️' },
-    ],
-  },
-];
-
-export default function Sidebar() {
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  return (
-    <aside className="sidebar">
-      <div className="sidebar-brand">
-        <div className="shield-icon">🛡️</div>
-        <div>
-          <h1 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>SecureAI Shield</h1>
-          <div style={{ fontSize: '0.65rem', color: '#38bdf8', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 700 }}>
-            Autonomous SOC Platform
-          </div>
-        </div>
-      </div>
-
-      <nav className="sidebar-nav">
-        {NAV_SECTIONS.map((section) => (
-          <div key={section.title}>
-            <div className="nav-section-title">{section.title}</div>
-            {section.items.map((item) => (
-              <div
-                key={item.path}
-                className={`nav-item ${location.pathname === item.path ? 'active' : ''}`}
-                onClick={() => navigate(item.path)}
-              >
-                <span className="icon">{item.icon}</span>
-                <span>{item.label}</span>
-              </div>
-            ))}
-          </div>
-        ))}
-      </nav>
-
-      <div
-        style={{
-          padding: '14px',
-          borderTop: '1px solid var(--border-primary)',
-          fontSize: '0.75rem',
-          color: 'var(--text-muted)',
-          textAlign: 'center',
-          background: 'rgba(10, 15, 29, 0.4)',
-        }}
-      >
-        <div style={{ color: '#10b981', fontWeight: 700 }}>● SOC Engine Online</div>
-        <div style={{ marginTop: '2px', fontSize: '0.7rem' }}>NVIDIA NIM • Llama 3.2 11B</div>
-      </div>
-    </aside>
-  );
+import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useAuthStore } from '../../store/authStore';
+import Icon from '../ui/Icon';
+const primary = [ ['/', 'Overview', 'grid'], ['/live-protection', 'Live protection', 'activity'], ['/scans', 'Website scans', 'globe'], ['/alerts', 'Alerts', 'bell'] ];
+const security = [ ['/trusted-sites', 'Trusted sites', 'check'], ['/blocked-sites', 'Blocked sites', 'ban'], ['/attack-history', 'Attack history', 'history'], ['/cybergpt', 'CyberGPT copilot', 'sparkles'] ];
+const advanced = [ ['/live-threats', 'Live threats', 'activity'], ['/incidents', 'Incidents', 'folder'], ['/attack-graph', 'Attack graph', 'grid'], ['/threat-intelligence', 'Threat intelligence', 'search'], ['/system-health', 'System health', 'activity'] ];
+export default function Sidebar({ open = false, onNavigate }: { open?: boolean; onNavigate?: () => void }) {
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 1024px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1024px)');
+    const update = () => setMobile(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const user = useAuthStore(s => s.user);
+  const analyst = ['admin', 'soc_analyst'].includes((user?.role || '').toLowerCase());
+  const links = (items: string[][]) => items.map(([path, label, icon]) => <NavLink key={path} to={path} end={path === '/'} onClick={onNavigate} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}><Icon name={icon} size={18} /><span>{label}</span>{path === '/cybergpt' && <span className="ai-tag">AI</span>}</NavLink>);
+  return <aside inert={mobile && !open} id="workspace-navigation" className={`sidebar${open ? ' open' : ''}`}><NavLink to="/" onClick={onNavigate} className="sidebar-brand"><div className="brand-mark"><Icon name="shield" size={24} /></div><div><strong>SecureAI <span>Shield</span></strong><small>YOUR SECURITY WORKSPACE</small></div></NavLink><nav className="sidebar-nav" aria-label="Main navigation"><div className="nav-section-title">Workspace</div>{links(primary)}<div className="nav-section-title">Protection</div>{links(security)}{analyst && <><div className="nav-section-title">Security operations</div>{links(advanced)}</>}<div className="nav-section-title">Account</div>{links([['/profile', 'My profile', 'user'], ['/settings', 'Settings', 'settings']])}</nav><div className="sidebar-bottom"><div className="sidebar-tip"><span><Icon name="shield" size={18} /> A little caution goes a long way.</span><p>Check unfamiliar links before sharing personal information.</p><NavLink to="/live-protection" onClick={onNavigate}>Check a website <Icon name="arrow" size={15} /></NavLink></div><div className="sidebar-user"><div className="user-avatar">{(user?.full_name || user?.username || 'U').charAt(0).toUpperCase()}</div><div><strong>{user?.username || 'Your account'}</strong><small>{analyst ? 'Security analyst' : 'Personal workspace'}</small></div><Icon name="shield" size={16} /></div></div></aside>;
 }

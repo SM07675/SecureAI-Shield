@@ -1,19 +1,21 @@
 """
 SecureAI Shield — Phishing Detection Service
-Orchestrates rule engine, ML engine, and threat intelligence for URL analysis.
+Orchestrates rule engine, XGBoost ML engine, Character-level Transformer, and central Risk Engine.
 """
 
 from typing import Dict, Any, List
 from app.phishing.rule_engine import RuleEngine
+from app.phishing.trust_engine import trust_engine, TrustLevel
 from app.phishing.ml_engine import ml_engine
-from app.phishing.feature_pipeline import extract_features
+from app.phishing.transformer_engine import transformer_classifier
+from app.risk.engine import risk_engine
 from app.utils.logger import get_logger
 
 logger = get_logger("phishing_service")
 
 
 class PhishingService:
-    """Phishing detection service combining multiple detection methods."""
+    """Phishing detection service unifying XGBoost, Transformer, and Central Risk Engine."""
 
     def __init__(self):
         self.rule_engine = RuleEngine()
@@ -21,79 +23,97 @@ class PhishingService:
     async def analyze_url(self, url: str, page_data: Dict[str, Any] = None) -> Dict[str, Any]:
         """
         Full phishing analysis pipeline:
-        1. Rule engine analysis
-        2. ML classification
-        3. Risk scoring
-        4. Recommendation generation
+        1. Trust engine evaluation
+        2. Rule engine analysis
+        3. XGBoost ML classification (32 features)
+        4. Character-level Transformer URL classification (entropy, homoglyphs, zero-width, punycode)
+        5. Central Risk Engine unified fusion
+        6. Security recommendation synthesis
         """
+        page_data = page_data or {}
+
+        # Stage 0: Trust evaluation
+        pw_fields = page_data.get("password_fields", 0)
+        ext_forms = page_data.get("external_form_actions", [])
+        trust_eval = trust_engine.evaluate_navigation(
+            url, form_actions=ext_forms, has_password_field=pw_fields > 0
+        )
+        is_trusted = (
+            trust_eval.trust_level in [TrustLevel.VERIFIED, TrustLevel.TRUSTED, TrustLevel.ORGANIZATION_APPROVED]
+            and not trust_eval.cross_origin_violation
+        )
+
         # Stage 1: Rule engine
         rule_signals = self.rule_engine.analyze(url, page_data)
         rule_score = self.rule_engine.calculate_rule_score(rule_signals)
 
-        # Stage 2: ML classification
+        # Stage 2: XGBoost ML classification
         ml_result = ml_engine.analyze_url(url, page_data)
         ml_prediction = ml_result["prediction"]
         feature_importance = ml_result["feature_importance"]
+        xgb_prob = ml_prediction.get("phishing_probability", 0.0)
 
-        # Stage 3: Composite scoring
-        ml_prob = ml_prediction.get("phishing_probability", 0.0)
-        composite_score = self._calculate_composite_score(rule_score, ml_prob)
-        severity = self._get_severity(composite_score)
+        # Stage 3: Character-level Transformer classification
+        transformer_res = transformer_classifier.classify(url)
+        trans_prob = transformer_res.get("phishing_probability", 0.0)
+
+        # Stage 4: Central Risk Engine Scoring
+        risk_calc = risk_engine.calculate_risk(
+            rule_score=rule_score,
+            xgboost_score=xgb_prob * 100.0,
+            transformer_score=trans_prob * 100.0,
+            ml_score=((xgb_prob * 0.65) + (trans_prob * 0.35)) * 100.0,
+            is_trusted=is_trusted,
+        )
+
+        composite_score = risk_calc["score"]
+        severity = risk_calc["severity"]
+        decision = risk_calc["decision"]
         is_phishing = composite_score >= 60
 
-        # Stage 4: Generate recommendations
+        # Stage 5: Generate recommendations
         recommendations = self._generate_recommendations(composite_score, rule_signals, ml_prediction)
+        if is_trusted and composite_score <= 20:
+            recommendations.insert(0, f"✓ Verified authentic identity provider: {trust_eval.provider_name or trust_eval.registered_domain}")
 
-        # Stage 5: Build evidence
+        # Stage 6: Build evidence
         evidence = {
             "rule_score": round(rule_score, 2),
-            "ml_score": round(ml_prob * 100, 2),
+            "ml_score": round(((xgb_prob * 0.65) + (trans_prob * 0.35)) * 100, 2),
+            "xgboost_score": round(xgb_prob * 100, 2),
+            "transformer_score": round(trans_prob * 100, 2),
             "composite_score": round(composite_score, 2),
+            "trust_level": trust_eval.trust_level.value,
+            "is_auth_provider": trust_eval.is_authenticated_provider,
             "signals_detected": len(rule_signals),
             "ml_classification": ml_prediction["classification"],
-            "model_used": ml_prediction["model_name"],
+            "models_used": ["XGBoost Phishing Classifier", "CharacterLevelTransformerClassifier"],
+            "score_components": risk_calc.get("score_components", {}),
         }
 
         result = {
             "url": url,
+            "registered_domain": trust_eval.registered_domain,
+            "trust_level": trust_eval.trust_level.value,
             "risk_score": round(composite_score, 1),
             "severity": severity,
+            "decision": decision,
             "is_phishing": is_phishing,
             "rule_signals": [s.to_dict() for s in rule_signals],
             "ml_prediction": ml_prediction,
+            "transformer_prediction": transformer_res,
             "feature_importance": feature_importance,
             "recommendations": recommendations,
+            "score_components": risk_calc.get("score_components", {}),
             "evidence": evidence,
         }
 
         logger.info(
             f"URL analyzed: {url[:80]} | Score: {composite_score:.1f} | "
-            f"Severity: {severity} | Signals: {len(rule_signals)}"
+            f"Severity: {severity} | Decision: {decision} | Signals: {len(rule_signals)} | Trust: {trust_eval.trust_level.value}"
         )
 
         return result
-
-    def _calculate_composite_score(self, rule_score: float, ml_probability: float) -> float:
-        """
-        Combine rule engine score and ML probability into a single risk score (0-100).
-        Weights: 40% rule engine, 60% ML
-        """
-        ml_score = ml_probability * 100
-        composite = (rule_score * 0.4) + (ml_score * 0.6)
-        return min(max(composite, 0.0), 100.0)
-
-    def _get_severity(self, score: float) -> str:
-        """Map risk score to severity level."""
-        if score <= 20:
-            return "safe"
-        elif score <= 40:
-            return "low"
-        elif score <= 60:
-            return "medium"
-        elif score <= 80:
-            return "high"
-        else:
-            return "critical"
 
     def _generate_recommendations(
         self, score: float, signals: list, ml_prediction: dict

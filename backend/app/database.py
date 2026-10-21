@@ -244,6 +244,55 @@ async def seed_demo_accounts():
             await session.rollback()
 
 
+def _migrate_schema_sync(sync_conn):
+    """Dynamically add missing columns to existing SQLite/Postgres tables."""
+    from sqlalchemy import inspect, text
+    inspector = inspect(sync_conn)
+    tables = inspector.get_table_names()
+
+    if "website_scans" in tables:
+        existing_cols = {c["name"] for c in inspector.get_columns("website_scans")}
+        needed_cols = [
+            ("user_id", "INTEGER"),
+            ("navigation_id", "VARCHAR(100)"),
+            ("tab_id", "INTEGER"),
+            ("browser_session_id", "VARCHAR(100)"),
+            ("parent_url", "TEXT"),
+            ("navigation_source", "VARCHAR(50)"),
+            ("is_blocked", "BOOLEAN DEFAULT 0"),
+            ("attack_category", "VARCHAR(100)"),
+            ("attack_techniques", "JSON"),
+            ("attack_target", "VARCHAR(255)"),
+            ("attack_timeline", "JSON"),
+            ("plain_explanation", "JSON"),
+        ]
+        for col_name, col_type in needed_cols:
+            if col_name not in existing_cols:
+                try:
+                    sync_conn.execute(text(f"ALTER TABLE website_scans ADD COLUMN {col_name} {col_type}"))
+                    logger.info(f"Database migrated: added {col_name} to website_scans")
+                except Exception as ex:
+                    logger.warning(f"Column add {col_name} error: {ex}")
+
+    if "alerts" in tables:
+        existing_cols = {c["name"] for c in inspector.get_columns("alerts")}
+        needed_cols = [
+            ("scan_id", "VARCHAR(64)"),
+            ("alert_type", "VARCHAR(50)"),
+            ("summary", "TEXT"),
+            ("attack_type", "VARCHAR(50)"),
+            ("read_at", "DATETIME"),
+            ("action_taken", "VARCHAR(50)"),
+        ]
+        for col_name, col_type in needed_cols:
+            if col_name not in existing_cols:
+                try:
+                    sync_conn.execute(text(f"ALTER TABLE alerts ADD COLUMN {col_name} {col_type}"))
+                    logger.info(f"Database migrated: added {col_name} to alerts")
+                except Exception as ex:
+                    logger.warning(f"Column add {col_name} error: {ex}")
+
+
 async def init_db():
     """Create all tables and seed initial demo accounts with SQLite fallback if needed."""
     global engine, async_session_factory
@@ -251,6 +300,7 @@ async def init_db():
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_migrate_schema_sync)
         await seed_demo_accounts()
     except Exception as e:
         logger.warning(f"Failed to connect to primary database ({settings.DATABASE_URL}): {e}")
@@ -259,6 +309,7 @@ async def init_db():
         engine, async_session_factory = create_engine_and_session(fallback_url)
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_migrate_schema_sync)
         await seed_demo_accounts()
         logger.info("Local SQLite database initialized with demo accounts.")
 

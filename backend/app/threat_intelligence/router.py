@@ -28,4 +28,4 @@ async def lookup_indicator(
 @router.get("/providers", response_model=List[TIProviderStatus])
 async def get_providers(user: User = Depends(get_current_user)):
     """Get the configuration status of all TI providers."""
-    return threat_intel_service.get_provider_status()
+    return threat_intel_service.get_provider_status_list()

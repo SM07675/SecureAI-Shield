@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shield UI test fixture</title></head><body><div id="popup-root"></div><script>
+// UI-only fixture. This file is excluded from the production extension build.
+const state = new URLSearchParams(location.search).get('state') || 'threat';
+const score = state === 'clear' ? 8 : state === 'caution' ? 52 : 89;
+const result = state === 'unscanned' ? null : {url:'https://example.test/login', riskScore:score, source:state === 'offline' ? 'local' : 'backend', decision:score >= 76 ? 'BLOCK' : score >= 41 ? 'WARN' : 'ALLOW', timestamp:Date.now(), reason:score >= 76 ? 'Password fields submit to an external destination. A deceptive hostname pattern was observed.' : score >= 41 ? 'The URL contains unusual hostname patterns. Review the destination before sharing sensitive information.' : 'No major URL warning signs found. Reputation checks may be unavailable.'};
+window.chrome = {tabs:{query:async()=>[{id:1,url:'https://example.test/login'}],create:async()=>{}},runtime:{getURL:p=>'chrome-extension://test/'+p,sendMessage:async()=>result,openOptionsPage:()=>{}},storage:{local:{get:async()=>({autoBlock:true,privacyMode:state === 'offline'})},onChanged:{addListener:()=>{},removeListener:()=>{}}}};
+</script><script type="module" src="../src/popup/main.tsx"></script></body></html>

@@ -114,7 +114,25 @@ export default function ThreatIntelligence() {
                     borderLeft: `3px solid ${(pr as any).malicious ? 'var(--color-critical)' : 'var(--color-safe)'}`,
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <span style={{ fontWeight: 600, textTransform: 'uppercase', fontSize: '0.8rem' }}>{(pr as any).provider}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontWeight: 600, textTransform: 'uppercase', fontSize: '0.8rem' }}>{(pr as any).provider}</span>
+                        {((pr as any).raw_data?.mode || (pr as any).mode) && (
+                          <span
+                            style={{
+                              fontSize: '0.65rem',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontWeight: 800,
+                              background: ((pr as any).raw_data?.mode || (pr as any).mode) === 'LIVE' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                              color: ((pr as any).raw_data?.mode || (pr as any).mode) === 'LIVE' ? '#22c55e' : '#eab308',
+                              border: `1px solid ${((pr as any).raw_data?.mode || (pr as any).mode) === 'LIVE' ? 'rgba(34, 197, 94, 0.4)' : 'rgba(234, 179, 8, 0.4)'}`,
+                              letterSpacing: '0.05em',
+                            }}
+                          >
+                            {(pr as any).raw_data?.mode || (pr as any).mode}
+                          </span>
+                        )}
+                      </div>
                       <span className={`severity-badge ${(pr as any).malicious ? 'critical' : 'safe'}`} style={{ fontSize: '0.7rem' }}>
                         {(pr as any).malicious ? 'MALICIOUS' : 'CLEAN'}
                       </span>

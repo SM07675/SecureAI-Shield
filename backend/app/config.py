@@ -3,23 +3,16 @@ SecureAI Shield — Configuration
 Uses Pydantic BaseSettings for environment-driven configuration.
 """
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
-from typing import List
+from typing import List, Dict, Any
 import json
-
-
 from pathlib import Path
 
 # Locate root directory .env or backend .env
 _backend_dir = Path(__file__).resolve().parent.parent
 _root_dir = _backend_dir.parent
-_env_files = [
-    _root_dir / ".env",
-    _backend_dir / ".env",
-    Path(".env"),
-]
-_active_env_file = next((str(p) for p in _env_files if p.exists()), ".env")
+_env_files = tuple(str(p) for p in [_root_dir / ".env", _backend_dir / ".env", Path(".env")] if p.exists())
 
 
 class Settings(BaseSettings):
@@ -43,10 +36,25 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # Threat Intelligence
+    # Threat Intelligence Keys & Switches
     VIRUSTOTAL_API_KEY: str = ""
     ABUSEIPDB_API_KEY: str = ""
     OTX_API_KEY: str = ""
+    THREAT_INTEL_ENABLED: bool = True
+
+    # Provider Timeouts (seconds)
+    VT_TIMEOUT: float = 3.5
+    ABUSEIPDB_TIMEOUT: float = 3.0
+    OTX_TIMEOUT: float = 3.5
+    NVIDIA_TIMEOUT: float = 12.0
+
+    # Differential Cache TTL (seconds)
+    CACHE_TTL_POSITIVE: int = 86400   # 24 hours for confirmed malicious evidence
+    CACHE_TTL_NEGATIVE: int = 600     # 10 minutes for clean / no-data results
+
+    # Circuit Breaker Configuration
+    CIRCUIT_BREAKER_MAX_FAILURES: int = 3
+    CIRCUIT_BREAKER_COOLDOWN_SEC: float = 60.0
 
     # LLM Configuration
     NVIDIA_API_KEY: str = ""
@@ -66,6 +74,13 @@ class Settings(BaseSettings):
     # Simulation
     SIMULATION_MODE: bool = True
 
+    model_config = SettingsConfigDict(
+        env_file=_env_files,
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
     @property
     def cors_origins_list(self) -> List[str]:
         try:
@@ -73,11 +88,54 @@ class Settings(BaseSettings):
         except (json.JSONDecodeError, TypeError):
             return [self.FRONTEND_URL]
 
-    class Config:
-        env_file = _active_env_file
-        env_file_encoding = "utf-8"
-        case_sensitive = True
-        extra = "ignore"
+    def get_protection_status(self) -> Dict[str, Any]:
+        """Returns safe provider readiness and protection mode without exposing secrets."""
+        vt_configured = bool(self.VIRUSTOTAL_API_KEY)
+        abuse_configured = bool(self.ABUSEIPDB_API_KEY)
+        otx_configured = bool(self.OTX_API_KEY)
+        nvidia_configured = bool(self.NVIDIA_API_KEY or self.LLM_API_KEY)
+
+        configured_count = sum([vt_configured, abuse_configured, otx_configured])
+        
+        if configured_count == 3 and nvidia_configured:
+            mode = "FULL"
+        elif self.SIMULATION_MODE and nvidia_configured:
+            mode = "FULL (SIMULATED)"
+        elif configured_count > 0:
+            mode = "PARTIAL"
+        else:
+            mode = "PARTIAL"
+
+        return {
+            "mode": mode,
+            "simulation_mode": self.SIMULATION_MODE,
+            "providers": {
+                "virustotal": {
+                    "configured": vt_configured,
+                    "simulated": not vt_configured and self.SIMULATION_MODE,
+                    "timeout": self.VT_TIMEOUT,
+                },
+                "abuseipdb": {
+                    "configured": abuse_configured,
+                    "simulated": not abuse_configured and self.SIMULATION_MODE,
+                    "timeout": self.ABUSEIPDB_TIMEOUT,
+                },
+                "otx": {
+                    "configured": otx_configured,
+                    "simulated": not otx_configured and self.SIMULATION_MODE,
+                    "timeout": self.OTX_TIMEOUT,
+                },
+                "nvidia": {
+                    "configured": nvidia_configured,
+                    "simulated": False,
+                    "timeout": self.NVIDIA_TIMEOUT,
+                },
+            },
+            "threat_intel_enabled": self.THREAT_INTEL_ENABLED,
+            "cache_ttl_positive": self.CACHE_TTL_POSITIVE,
+            "cache_ttl_negative": self.CACHE_TTL_NEGATIVE,
+        }
 
 
 settings = Settings()
+

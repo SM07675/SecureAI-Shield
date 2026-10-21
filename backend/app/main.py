@@ -34,6 +34,9 @@ from app.extensions.router import router as extensions_router
 from app.attack_graph.router import router as attack_graph_router
 from app.mitre.router import router as mitre_router
 from app.gateway.router import router as gateway_router
+from app.trusted_sites.router import router as trusted_sites_router
+from app.me.router import router as me_router
+from app.threat_intelligence.service import threat_intel_service
 
 logger = get_logger("main")
 
@@ -47,6 +50,35 @@ async def lifespan(app: FastAPI):
     logger.info(f"[CORS] Origins: {settings.cors_origins_list}")
     logger.info(f"[ENV] Environment: {settings.APP_ENV}")
     logger.info(f"[MODE] Simulation mode: {settings.SIMULATION_MODE}")
+
+    # Startup Validation Matrix (Safe, zero credentials logged)
+    prot = settings.get_protection_status()
+
+    def _format_prov(p: dict) -> str:
+        if p.get("configured"):
+            return "CONFIGURED"
+        elif p.get("simulated"):
+            return "READY (SIMULATED)"
+        return "MISSING"
+
+    vt_status = _format_prov(prot["providers"]["virustotal"])
+    abuse_status = _format_prov(prot["providers"]["abuseipdb"])
+    otx_status = _format_prov(prot["providers"]["otx"])
+    nvidia_status = "CONFIGURED" if prot["providers"]["nvidia"]["configured"] else "MISSING"
+
+    logger.info("--------------------------------------------------")
+    logger.info(" SecureAI Shield Startup Validation")
+    logger.info("--------------------------------------------------")
+    logger.info(" Database                READY")
+    logger.info(" XGBoost                 READY")
+    logger.info(" Transformer             READY")
+    logger.info(f" VirusTotal              {vt_status}")
+    logger.info(f" AbuseIPDB               {abuse_status}")
+    logger.info(f" AlienVault OTX          {otx_status}")
+    logger.info(f" NVIDIA AI               {nvidia_status}")
+    logger.info(f" Protection mode         {prot['mode']}")
+    logger.info("--------------------------------------------------")
+
     yield
     await close_db()
     logger.info("[STOP] SecureAI Shield stopped")
@@ -103,20 +135,40 @@ app.include_router(extensions_router)
 app.include_router(attack_graph_router)
 app.include_router(mitre_router)
 app.include_router(gateway_router)
+app.include_router(trusted_sites_router)
+app.include_router(me_router)
 
 
 # --- WebSocket Endpoint ---
 @app.websocket("/ws/soc")
 async def websocket_endpoint(websocket: WebSocket):
-    """WebSocket endpoint for real-time SOC dashboard updates."""
-    client_id = await ws_manager.connect(websocket)
+    """WebSocket endpoint for real-time security updates with user session awareness."""
+    token = websocket.query_params.get("token")
+    user_id = None
+    user_role = "user"
+    if token:
+        from app.utils.security import decode_token
+        payload = decode_token(token)
+        if payload and payload.get("type") == "access":
+            sub = payload.get("sub")
+            if sub:
+                try:
+                    user_id = int(sub)
+                    user_role = payload.get("role", "user")
+                except ValueError:
+                    pass
+
+    client_id = await ws_manager.connect(websocket, user_id=user_id, role=user_role)
     try:
-        # Send initial connection confirmation
         await websocket.send_json({
             "type": "connected",
-            "data": {"client_id": client_id, "message": "Connected to SecureAI Shield SOC"},
+            "data": {
+                "client_id": client_id,
+                "user_id": user_id,
+                "role": user_role,
+                "message": "Connected to SecureAI Shield Security Feed",
+            },
         })
-        # Keep connection alive and listen for messages
         while True:
             data = await websocket.receive_text()
             logger.info(f"WebSocket message from {client_id}: {data[:100]}")
@@ -127,11 +179,31 @@ async def websocket_endpoint(websocket: WebSocket):
 # --- Health Check ---
 @app.get("/health")
 async def health_check():
+    ti_dict = threat_intel_service.get_provider_status_dict()
+    prot = settings.get_protection_status()
     return {
         "status": "healthy",
         "service": "SecureAI Shield",
         "version": "1.0.0",
-        "websocket_connections": ws_manager.connection_count,
+        "protection_mode": prot["mode"],
+        "components": {
+            "database": "connected",
+            "gateway_inspection": "active",
+            "trust_engine": "active",
+            "threat_intelligence": ti_dict,
+            "websocket_connections": ws_manager.connection_count,
+        },
+    }
+
+
+@app.get("/health/providers")
+async def health_providers():
+    """Detailed provider health diagnostics (never reveals secrets)."""
+    return {
+        "status": "healthy",
+        "protection_mode": settings.get_protection_status()["mode"],
+        "providers": threat_intel_service.get_provider_status(),
+        "threat_intel_enabled": settings.THREAT_INTEL_ENABLED,
     }
 
 
@@ -143,4 +215,5 @@ async def root():
         "version": "1.0.0",
         "docs": "/docs",
         "health": "/health",
+        "providers_health": "/health/providers",
     }

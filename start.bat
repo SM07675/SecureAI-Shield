@@ -15,6 +15,7 @@ if not exist "%~dp0.env" (
 ) else (
     echo [OK] .env configuration found.
 )
+copy "%~dp0.env" "%~dp0backend\.env" >nul 2>&1
 echo.
 
 :: 2. Build Browser Extension
@@ -52,7 +53,7 @@ echo  [SUCCESS] All SecureAI Shield services launched!
 echo ================================================================
 echo.
 echo  - SOC Dashboard:       http://localhost:5173
-echo  - Backend API & Docs:  http://localhost:8000/docs
+echo  - Backend API and Docs: http://localhost:8000/docs
 echo  - Real-Time WebSocket: ws://localhost:8000/ws/soc
 echo  - Chrome Extension:    Load unpacked from '%~dp0extension\dist'
 echo.

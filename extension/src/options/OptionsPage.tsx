@@ -1,102 +1,22 @@
 import React, { useEffect, useState } from 'react';
-
+import { DEFAULT_API_URL, DEFAULT_DASHBOARD_URL, serviceUrl } from '../shared/security';
+import './options.css';
 export default function OptionsPage() {
-  const [apiUrl, setApiUrl] = useState('http://localhost:8000');
-  const [autoBlock, setAutoBlock] = useState(true);
-  const [privacyMode, setPrivacyMode] = useState(false);
-  const [saved, setSaved] = useState(false);
-
+  const [config, setConfig] = useState({ apiUrl: DEFAULT_API_URL, dashboardUrl: DEFAULT_DASHBOARD_URL, authToken: '', autoBlock: true, privacyMode: false });
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    chrome.storage.local.get(['apiUrl', 'autoBlock', 'privacyMode'], (res) => {
-      if (res.apiUrl) setApiUrl(res.apiUrl);
-      if (res.autoBlock !== undefined) setAutoBlock(res.autoBlock);
-      if (res.privacyMode !== undefined) setPrivacyMode(res.privacyMode);
-    });
+    if (typeof chrome === 'undefined' || !chrome.storage) return;
+    chrome.storage.local.get(Object.keys(config)).then(saved => setConfig(current => ({ ...current, ...saved }))).catch(() => setError('Unable to load settings.'));
   }, []);
-
-  const handleSave = () => {
-    chrome.storage.local.set({ apiUrl, autoBlock, privacyMode }, () => {
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    });
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault(); setNotice(''); setError(''); setBusy(true);
+    try {
+      const next = { ...config, apiUrl: serviceUrl(config.apiUrl), dashboardUrl: serviceUrl(config.dashboardUrl), authToken: config.authToken.trim() };
+      await chrome.storage.local.set(next); setConfig(next); setNotice('Settings saved. Your preferences apply to new scans.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save settings.'); }
+    finally { setBusy(false); }
   };
-
-  return (
-    <div style={{ maxWidth: '640px', margin: '40px auto', padding: '0 20px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-        <span style={{ fontSize: '32px' }}>🛡️</span>
-        <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 800, margin: 0 }}>SecureAI Shield Settings</h1>
-          <p style={{ color: '#94a3b8', fontSize: '13px', margin: '4px 0 0' }}>Configure browser protection parameters</p>
-        </div>
-      </div>
-
-      <div style={{ background: '#111827', border: '1px solid #1e293b', borderRadius: '12px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div>
-          <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#e2e8f0', marginBottom: '6px' }}>
-            SOC Backend API URL
-          </label>
-          <input
-            type="text"
-            value={apiUrl}
-            onChange={(e) => setApiUrl(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '10px 14px',
-              background: '#1a2332',
-              border: '1px solid #2d3a4e',
-              borderRadius: '6px',
-              color: '#fff',
-              fontSize: '13px',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid #1e293b' }}>
-          <div>
-            <div style={{ fontSize: '14px', fontWeight: 600 }}>Automatic Threat Blocking</div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Automatically block navigation to critical risk (80+) domains</div>
-          </div>
-          <input
-            type="checkbox"
-            checked={autoBlock}
-            onChange={(e) => setAutoBlock(e.target.checked)}
-            style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid #1e293b' }}>
-          <div>
-            <div style={{ fontSize: '14px', fontWeight: 600 }}>Enhanced Privacy Mode</div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Use only local heuristics; do not send domain telemetry</div>
-          </div>
-          <input
-            type="checkbox"
-            checked={privacyMode}
-            onChange={(e) => setPrivacyMode(e.target.checked)}
-            style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '10px' }}>
-          <button
-            onClick={handleSave}
-            style={{
-              padding: '10px 20px',
-              background: 'linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%)',
-              border: 'none',
-              borderRadius: '6px',
-              color: 'white',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            Save Settings
-          </button>
-          {saved && <span style={{ color: '#22c55e', fontSize: '13px', fontWeight: 600 }}>✓ Settings Saved</span>}
-        </div>
-      </div>
-    </div>
-  );
+  return <main className="settings-shell"><header><div className="settings-brand">◈ <span>SecureAI <strong>Shield</strong></span></div><span className="settings-tag">YOUR PROTECTION, YOUR CHOICE</span></header><div className="settings-intro"><span className="settings-eyebrow">CONTROL CENTER</span><h1>Make security feel effortless.</h1><p>Choose how Shield checks websites and handles suspicious activity.</p></div><form onSubmit={save}><section className="settings-card"><h2>Browsing protection</h2><p>Local checks keep running when the security service is unavailable.</p><label className="toggle-row"><span><strong>Automatic protection</strong><small>Open a review screen for suspicious or blocked results. Turn off to receive alerts only.</small></span><input type="checkbox" checked={config.autoBlock} onChange={e => setConfig({ ...config, autoBlock: e.target.checked })} /><span className="switch" aria-hidden="true" /></label><label className="toggle-row"><span><strong>Private browsing checks</strong><small>Use local rules only. No page telemetry, remote inspection, or alert feed connections.</small></span><input type="checkbox" checked={config.privacyMode} onChange={e => setConfig({ ...config, privacyMode: e.target.checked })} /><span className="switch" aria-hidden="true" /></label></section><section className="settings-card"><h2>Connected services</h2><p>Use HTTPS for remote services. Localhost is supported for development.</p><label className="field">Security service URL<input type="url" required value={config.apiUrl} onChange={e => setConfig({ ...config, apiUrl: e.target.value })} /></label><label className="field">Dashboard URL<input type="url" required value={config.dashboardUrl} onChange={e => setConfig({ ...config, dashboardUrl: e.target.value })} /></label><label className="field">Access token <span className="optional">Optional</span><input type="password" autoComplete="off" value={config.authToken} onChange={e => setConfig({ ...config, authToken: e.target.value })} placeholder="Paste your dashboard access token" /><small>Links remote scans to your account. Stored in this browser’s extension settings.</small></label></section><div className="settings-save"><button disabled={busy} type="submit">{busy ? 'Saving…' : 'Save preferences'}</button><span role="status">{notice}</span></div>{error && <p className="settings-error" role="alert">{error}</p>}</form><footer>Shield helps identify risky websites. Local rules and remote scans cannot detect every threat.</footer></main>;
 }

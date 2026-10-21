@@ -3,7 +3,7 @@ SecureAI Shield — CyberGPT Security Copilot
 AI-powered security assistant with context-aware analysis.
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from app.auth.dependencies import get_current_user
@@ -22,22 +22,23 @@ except ImportError:
     OPENAI_AVAILABLE = False
 
 
-SYSTEM_PROMPT = """You are CyberGPT, the AI Security Copilot for SecureAI Shield — a professional cybersecurity platform.
+SYSTEM_PROMPT = """You are SecureAI Shield's security reasoning layer and AI Security Copilot (CyberGPT).
 
 Your responsibilities:
 1. Analyze security alerts, incidents, and threat data
-2. Explain why websites were blocked or flagged
+2. Explain why websites were blocked or flagged based on structured scan telemetry
 3. Investigate IOCs (IP addresses, domains, URLs, file hashes)
 4. Generate structured incident reports
 5. Recommend security response actions
-6. Analyze uploaded security logs
 
 Critical rules:
-- ONLY reference evidence that is provided in the context. Never fabricate indicators, IPs, or detection results.
-- If evidence is unavailable, explicitly state: "Insufficient evidence for this analysis."
-- Always explain your reasoning step by step.
-- Reference specific detection signals, scores, and sources.
-- Be precise about confidence levels.
+- Analyze ONLY supplied structured evidence from platform scans, ML models, threat feeds, and incidents.
+- Never invent: domains, IPs, malware, provider detections, redirects, credential theft, or scan results.
+- Clearly distinguish:
+  OBSERVATION: What was directly observed in the telemetry (e.g. form fields, TLS cert, HTTP headers, code patterns).
+  INFERENCE: What the risk engine or ML models deduced (e.g. brand impersonation probability, phishing likelihood).
+- If evidence is insufficient, explicitly state: "INSUFFICIENT_EVIDENCE: Telemetry does not contain sufficient data for this analysis."
+- Reference specific detection signals, scores, and score components.
 - Recommend proportional response actions based on severity.
 """
 
@@ -70,7 +71,7 @@ class CopilotResponse(BaseModel):
     suggested_actions: List[str] = []
 
 
-async def _call_llm(messages: list) -> str:
+async def _call_llm(messages: list) -> Tuple[str, bool, float]:
     """Call the configured LLM provider (NVIDIA NIM, OpenAI, or compatible endpoint)."""
     api_key = settings.NVIDIA_API_KEY or settings.LLM_API_KEY
     provider = (settings.LLM_PROVIDER or "nvidia").lower()
@@ -96,13 +97,13 @@ async def _call_llm(messages: list) -> str:
                 temperature=0.3,
             )
             if response.choices and response.choices[0].message.content:
-                return response.choices[0].message.content
-            return _deterministic_fallback(messages)
+                return response.choices[0].message.content, True, 0.92
+            return _deterministic_fallback(messages), False, 0.75
         except Exception as e:
             logger.error(f"LLM call failed ({provider}/{settings.LLM_MODEL}): {e}")
-            return _deterministic_fallback(messages)
+            return _deterministic_fallback(messages), False, 0.75
     else:
-        return _deterministic_fallback(messages)
+        return _deterministic_fallback(messages), False, 0.75
 
 
 def _deterministic_fallback(messages: list) -> str:
@@ -194,15 +195,21 @@ async def chat(
 
     messages.append({"role": "user", "content": user_content})
 
-    response = await _call_llm(messages)
+    response_text, is_llm, conf = await _call_llm(messages)
 
     # Contextual suggested response actions
     suggested = ["Quarantine Malicious Extension", "Block Target Domain", "Isolate User Session", "View Attack Graph"]
 
+    sources = (
+        ["SecureAI Live SOC Telemetry", "NVIDIA NIM / LLM Security Reasoner", "MITRE ATT&CK Matrix"]
+        if is_llm else
+        ["SecureAI Rule Engine", "Local Security Knowledge Base (Deterministic Fallback)"]
+    )
+
     return CopilotResponse(
-        response=response,
-        sources=["SecureAI Live SOC Telemetry", "MITRE ATT&CK Matrix", "Threat Intelligence Hub"],
-        confidence=0.96,
+        response=response_text,
+        sources=sources,
+        confidence=conf,
         suggested_actions=suggested,
     )
 
@@ -237,11 +244,17 @@ async def analyze(
         {"role": "user", "content": prompt},
     ]
 
-    response = await _call_llm(messages)
+    response_text, is_llm, conf = await _call_llm(messages)
+
+    sources = (
+        ["SecureAI Multi-Layer Analysis", "NVIDIA NIM Reasoner"]
+        if is_llm else
+        ["SecureAI Local Analysis Engine (Deterministic Fallback)"]
+    )
 
     return CopilotResponse(
-        response=response,
-        sources=["SecureAI Multi-Layer Analysis", "NVIDIA NIM Reasoner"],
-        confidence=0.95,
+        response=response_text,
+        sources=sources,
+        confidence=conf,
         suggested_actions=["Quarantine Extension", "Add Domain to Blocklist", "Trigger Analyst Approval"],
     )

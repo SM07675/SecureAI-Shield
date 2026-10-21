@@ -1,41 +1,10 @@
-/**
- * SecureAI Shield — Header
- */
-
 import { useAuthStore } from '../../store/authStore';
-import { useLocation } from 'react-router-dom';
-
-const PAGE_TITLES: Record<string, string> = {
-  '/': 'Security Overview',
-  '/alerts': 'Alerts',
-  '/incidents': 'Incidents',
-  '/threat-intelligence': 'Threat Intelligence',
-  '/cybergpt': 'CyberGPT Security Copilot',
-  '/simulation': 'Security Simulation',
-  '/settings': 'Settings',
-};
-
-export default function Header() {
+import { useLocation, Link } from 'react-router-dom';
+import Icon from '../ui/Icon';
+const titles: Record<string, string> = {'/':'Overview','/live-protection':'Live protection','/scans':'Website scans','/alerts':'Alerts','/trusted-sites':'Trusted sites','/blocked-sites':'Blocked sites','/attack-history':'Attack history','/cybergpt':'CyberGPT copilot','/profile':'My profile','/settings':'Settings','/incidents':'Incidents','/attack-graph':'Attack graph','/threat-intelligence':'Threat intelligence','/system-health':'System health'};
+export default function Header({ menuOpen = false, onMenu }: { menuOpen?: boolean; onMenu?: () => void }) {
   const { user, logout } = useAuthStore();
-  const location = useLocation();
-  const title = PAGE_TITLES[location.pathname] || 'SecureAI Shield';
-
-  return (
-    <header className="header">
-      <h2 className="header-title">{title}</h2>
-      <div className="header-actions">
-        <span style={{ color: 'var(--color-safe)', fontSize: '0.8rem', fontWeight: 600 }}>
-          ● System Online
-        </span>
-        {user && (
-          <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            {user.username} ({user.role})
-          </span>
-        )}
-        <button className="btn btn-secondary btn-sm" onClick={logout}>
-          Logout
-        </button>
-      </div>
-    </header>
-  );
+  const { pathname } = useLocation();
+  const title = pathname.startsWith('/scans/') ? 'Website security report' : titles[pathname] || 'Security workspace';
+  return <header className="header"><div className="header-breadcrumb"><button className="mobile-menu icon-control" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={onMenu}><Icon name={menuOpen ? 'close' : 'menu'} /></button><span>Workspace</span><span className="breadcrumb-slash">/</span><h2 className="header-title">{title}</h2></div><div className="header-actions"><span className="workspace-label"><span /> Personal security</span><Link to="/alerts" className="icon-control" aria-label="View security alerts"><Icon name="bell" size={19} /></Link><span className="header-divider" /><Link to="/profile" className="header-profile" aria-label="View your profile"><div className="user-avatar">{(user?.full_name || user?.username || 'U').charAt(0).toUpperCase()}</div><span>{user?.username || 'Account'}</span></Link><button onClick={logout} className="icon-control" title="Sign out" aria-label="Sign out"><Icon name="logout" size={18} /></button></div></header>;
 }

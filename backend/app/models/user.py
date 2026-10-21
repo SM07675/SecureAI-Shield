@@ -38,6 +38,9 @@ class User(Base):
     # Relationships
     devices = relationship("Device", back_populates="user", lazy="selectin")
     alerts = relationship("Alert", back_populates="user", lazy="selectin")
+    scans = relationship("WebsiteScan", back_populates="user", lazy="select", cascade="all, delete-orphan")
+    trusted_sites = relationship("TrustedSite", back_populates="user", lazy="select", cascade="all, delete-orphan")
+    blocked_sites = relationship("BlockedSite", back_populates="user", lazy="select", cascade="all, delete-orphan")
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, username='{self.username}', role='{self.role}')>"

@@ -17,6 +17,19 @@ export interface PageSecurityMetadata {
   has_suspicious_keywords: boolean;
   script_count: number;
   has_meta_refresh: boolean;
+  is_same_origin_login: boolean;
+  is_federated_auth: boolean;
+}
+
+function getRegisteredDomain(hostname: string): string {
+  const parts = hostname.toLowerCase().split('.');
+  if (parts.length <= 2) return hostname;
+  const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
+  const twoLevelTlds = ['co.uk', 'com.au', 'co.nz', 'co.jp', 'co.in', 'com.br'];
+  if (twoLevelTlds.includes(lastTwo) && parts.length >= 3) {
+    return `${parts[parts.length - 3]}.${lastTwo}`;
+  }
+  return lastTwo;
 }
 
 export function extractPageSecurityMetadata(): PageSecurityMetadata {
@@ -39,12 +52,12 @@ export function extractPageSecurityMetadata(): PageSecurityMetadata {
       }
     });
 
-    const action = form.getAttribute('action') || '';
-    if (action.startsWith('http://') || action.startsWith('https://')) {
+    const action = form.getAttribute('action') || currentUrl;
+    {
       try {
-        const actionHost = new URL(action).hostname;
-        if (actionHost !== currentHostname && !actionHost.endsWith(`.${currentHostname}`)) {
-          externalFormActions.push(actionHost);
+        const actionUrl = new URL(action, document.baseURI);
+        if (actionUrl.origin !== window.location.origin) {
+          externalFormActions.push(actionUrl.href);
         }
       } catch {}
     }
@@ -60,8 +73,8 @@ export function extractPageSecurityMetadata(): PageSecurityMetadata {
 
   iframes.forEach((iframe) => {
     const style = window.getComputedStyle(iframe);
-    const width = parseFloat(style.width) || iframe.width ? parseFloat(String(iframe.width)) : 100;
-    const height = parseFloat(style.height) || iframe.height ? parseFloat(String(iframe.height)) : 100;
+    const width = Number.isFinite(parseFloat(style.width)) ? parseFloat(style.width) : parseFloat(iframe.width) || 100;
+    const height = Number.isFinite(parseFloat(style.height)) ? parseFloat(style.height) : parseFloat(iframe.height) || 100;
 
     if (
       style.display === 'none' ||
@@ -93,10 +106,32 @@ export function extractPageSecurityMetadata(): PageSecurityMetadata {
   // Meta Refresh detection
   const metaRefresh = document.querySelector('meta[http-equiv="refresh"]');
 
-  // Page keyword heuristic check
+  // Page keyword heuristic check (urgent phishing phrases, not generic login)
   const textContent = document.title.toLowerCase();
-  const phishingKeywords = ['login', 'verify', 'update account', 'suspend', 'banking', 'security alert'];
+  const phishingKeywords = [
+    'account suspended',
+    'account locked',
+    'action required immediately',
+    'verify identity to avoid suspension',
+    'urgent security notification',
+    'unauthorized login detected',
+  ];
   const hasSuspiciousKeywords = phishingKeywords.some((kw) => textContent.includes(kw));
+
+  // Authentication Context Evaluation
+  const KNOWN_AUTH_PROVIDERS = [
+    'google.com', 'microsoft.com', 'microsoftonline.com', 'live.com',
+    'apple.com', 'github.com', 'okta.com', 'auth0.com', 'onelogin.com',
+    'pingidentity.com', 'cloudflare.com', 'salesforce.com', 'slack.com',
+    'zoom.us', 'dropbox.com', 'atlassian.com', 'paypal.com'
+  ];
+
+  const isFederatedAuth = externalFormActions.some((action) => {
+    const host = new URL(action).hostname.toLowerCase();
+    return KNOWN_AUTH_PROVIDERS.some(domain => host === domain || host.endsWith('.' + domain));
+  });
+
+  const isSameOriginLogin = passwordFields > 0 && externalFormActions.length === 0;
 
   return {
     url: currentUrl,
@@ -111,5 +146,7 @@ export function extractPageSecurityMetadata(): PageSecurityMetadata {
     has_suspicious_keywords: hasSuspiciousKeywords,
     script_count: document.scripts.length,
     has_meta_refresh: !!metaRefresh,
+    is_same_origin_login: isSameOriginLogin,
+    is_federated_auth: isFederatedAuth,
   };
 }

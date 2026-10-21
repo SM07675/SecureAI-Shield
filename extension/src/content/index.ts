@@ -35,11 +35,13 @@ function showSecurityToast(title: string, message: string, severity: 'medium' | 
   container.innerHTML = `
     <div style="font-size: 1.3rem; line-height: 1;">${icon}</div>
     <div style="flex: 1;">
-      <div style="font-size: 0.85rem; font-weight: 800; color: #ffffff; margin-bottom: 2px;">${title}</div>
-      <div style="font-size: 0.75rem; color: #94a3b8; line-height: 1.4;">${message}</div>
+      <div data-shield-title style="font-size: 0.85rem; font-weight: 800; color: #ffffff; margin-bottom: 2px;"></div>
+      <div data-shield-message style="font-size: 0.75rem; color: #94a3b8; line-height: 1.4;"></div>
     </div>
     <button id="secureai-toast-close" style="background: transparent; border: none; color: #64748b; font-size: 1rem; cursor: pointer; padding: 0 4px;">✕</button>
   `;
+  container.querySelector('[data-shield-title]')!.textContent = title;
+  container.querySelector('[data-shield-message]')!.textContent = message;
 
   document.body.appendChild(container);
 
@@ -59,24 +61,26 @@ function showSecurityToast(title: string, message: string, severity: 'medium' | 
 // Run analysis on page load
 function analyzePage() {
   if (window.location.protocol.startsWith('chrome')) return;
+  const analyzedUrl = window.location.href;
 
   const metadata = extractPageSecurityMetadata();
 
   chrome.runtime.sendMessage({
     type: 'PAGE_ANALYSIS_REQUEST',
     payload: {
-      url: window.location.href,
+      url: analyzedUrl,
       pageData: metadata,
       timestamp: new Date().toISOString(),
     },
   }, (response) => {
     if (chrome.runtime.lastError) return;
+    if (window.location.href !== analyzedUrl) return;
 
     if (response?.shouldBlock) {
       // Redirect to full-page specialized warning interstitial
       const warningUrl = chrome.runtime.getURL(`src/warning/index.html?url=${encodeURIComponent(window.location.href)}&score=${response.riskScore}&reason=${encodeURIComponent(response.reason || 'High Risk Threat Detected')}`);
       window.location.href = warningUrl;
-    } else if (response?.riskScore >= 40 && response?.riskScore < 76) {
+    } else if (response?.riskScore >= 41 || response?.action === 'WARN' || ['WARN', 'SUSPICIOUS', 'DEEP_SCAN'].includes(response?.decision)) {
       // Non-blocking caution toast
       showSecurityToast('Caution Advised', response.reason || 'Elevated risk factors detected on this destination.', 'medium');
     }
@@ -85,29 +89,15 @@ function analyzePage() {
 
 // Monitor suspicious form submissions
 setupFormInterceptor((details) => {
-  chrome.runtime.sendMessage({
-    type: 'SUSPICIOUS_FORM_SUBMIT',
-    payload: {
-      url: window.location.href,
-      targetAction: details.action,
-      hasPassword: details.hasPassword,
-    },
-  });
-
-  if (details.hasPassword) {
-    showSecurityToast('Password Submission Monitored', 'SecureAI Shield verified form transmission encryption.', 'medium');
+  // Only notify user if credentials are being submitted to an unverified cross-origin target
+  if (details.hasPassword && details.isExternal) {
+    showSecurityToast('Cross-Origin Form Alert', 'Password submitted to a third-party domain.', 'high');
   }
 });
 
 // Monitor suspicious downloads
 setupDownloadMonitor((downloadUrl) => {
-  chrome.runtime.sendMessage({
-    type: 'SUSPICIOUS_DOWNLOAD_ATTEMPT',
-    payload: {
-      pageUrl: window.location.href,
-      downloadUrl,
-    },
-  });
+  showSecurityToast('Review this download', 'Executable or script file detected. Only open files from a source you trust.', 'high');
 });
 
 if (document.readyState === 'loading') {
@@ -115,3 +105,6 @@ if (document.readyState === 'loading') {
 } else {
   analyzePage();
 }
+chrome.runtime.onMessage.addListener((message) => {
+  if (message.type === 'ANALYZE_PAGE') analyzePage();
+});

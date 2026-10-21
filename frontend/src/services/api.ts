@@ -223,9 +223,102 @@ class ApiService {
     return res.data;
   }
 
-  // Health
+  // Health & Diagnostics
   async healthCheck() {
     const res = await this.client.get('/health');
+    return res.data;
+  }
+
+  async getMLModels() {
+    const res = await this.client.get('/api/phishing/models');
+    return res.data;
+  }
+
+  // Scans
+  async getRecentScans(limit = 15) {
+    const res = await this.client.get(`/api/gateway/scans/recent?limit=${limit}`);
+    return res.data;
+  }
+
+  async getScanDetails(scanId: string) {
+    const res = await this.client.get(`/api/gateway/scans/${encodeURIComponent(scanId)}`);
+    return res.data;
+  }
+
+  // Trusted Sites & Identity Providers
+  async getTrustedSites() {
+    const res = await this.client.get('/api/trusted-sites');
+    return res.data;
+  }
+
+  async addTrustedSite(payload: { domain: string; trust_level?: string; reason?: string }) {
+    const res = await this.client.post('/api/trusted-sites', payload);
+    return res.data;
+  }
+
+  async deleteTrustedSite(domain: string) {
+    const res = await this.client.delete(`/api/trusted-sites/${encodeURIComponent(domain)}`);
+    return res.data;
+  }
+
+  async evaluateUrlTrust(url: string) {
+    const res = await this.client.get(`/api/trusted-sites/evaluate?url=${encodeURIComponent(url)}`);
+    return res.data;
+  }
+
+  // User-Isolated API Suite (/api/me)
+  async getMyProfile() {
+    const res = await this.client.get('/api/me');
+    return res.data;
+  }
+
+  async getMyDashboard() {
+    const res = await this.client.get('/api/me/dashboard');
+    return res.data;
+  }
+
+  async getMyScans(params?: { timeframe?: string; severity?: string; decision?: string; search?: string; limit?: number; offset?: number }) {
+    const res = await this.client.get('/api/me/scans', { params });
+    return res.data;
+  }
+
+  async getMyScanDetails(scanId: string) {
+    const res = await this.client.get(`/api/me/scans/${encodeURIComponent(scanId)}`);
+    return res.data;
+  }
+
+  async getMyAlerts(params?: { limit?: number; offset?: number }) {
+    const res = await this.client.get('/api/me/alerts', { params });
+    return res.data;
+  }
+
+  async getMyTrustedSites() {
+    const res = await this.client.get('/api/me/trusted-sites');
+    return res.data;
+  }
+
+  async addMyTrustedSite(payload: { domain: string; trust_type: string; reason?: string; expires_in_hours?: number }) {
+    const res = await this.client.post('/api/me/trusted-sites', payload);
+    return res.data;
+  }
+
+  async deleteMyTrustedSite(id: number) {
+    const res = await this.client.delete(`/api/me/trusted-sites/${id}`);
+    return res.data;
+  }
+
+  async getMyBlockedSites() {
+    const res = await this.client.get('/api/me/blocked-sites');
+    return res.data;
+  }
+
+  async unblockMySite(id: number) {
+    const res = await this.client.delete(`/api/me/blocked-sites/${id}`);
+    return res.data;
+  }
+
+  async getMyHistory(params?: { timeframe?: string; severity?: string; attack_type?: string; action?: string; limit?: number; offset?: number }) {
+    const res = await this.client.get('/api/me/history', { params });
     return res.data;
   }
 }

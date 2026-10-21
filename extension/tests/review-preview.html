@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shield review test fixture</title></head><body><div id="root"></div><script>
+// UI-only fixture; no remote requests, approval changes, or production bundling.
+window.chrome={tabs:{getCurrent:async()=>({id:1})},runtime:{sendMessage:async()=>null},storage:{session:{get:async()=>({tab_1:{url:'https://example.test/login',riskScore:89,decision:'BLOCK',source:'backend',reason:'Password fields submit to an external destination. A deceptive hostname pattern was observed.'}})}}};
+</script><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import ReviewPage from '../src/shared/ReviewPage';
+createRoot(document.getElementById('root')).render(React.createElement(ReviewPage,{warning:true}));
+</script></body></html>
